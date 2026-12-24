@@ -44,7 +44,13 @@ def summarize(log_path, pose_path):
     first, last = rows[0], rows[-1]
     dx, dy = last[1]-first[1], last[2]-first[2]
     elapsed = last[0]-first[0]
-    return dict(result, pose_interval_s=elapsed, dx_m=dx, dy_m=dy,
+    # Measure deviation from the line through the first pose along its heading.
+    c, s = math.cos(first[4]), math.sin(first[4])
+    lateral = [-(p[1]-first[1])*s + (p[2]-first[2])*c for p in rows]
+    return dict(result, along_line_m=c*dx+s*dy, final_cross_track_m=lateral[-1],
+                peak_cross_track_m=max(map(abs, lateral)),
+                rms_cross_track_m=math.sqrt(sum(e*e for e in lateral)/len(lateral)),
+                pose_interval_s=elapsed, dx_m=dx, dy_m=dy,
                 mean_world_vx_mps=dx/elapsed, min_base_z_m=min(p[3] for p in rows),
                 yaw_change_rad=math.remainder(last[4]-first[4], 2*math.pi))
 

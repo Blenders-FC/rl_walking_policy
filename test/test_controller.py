@@ -33,3 +33,20 @@ def test_controller_uses_each_synchronized_imu_frame_once():
     Op3PpoWalking.tick(node)
     node.stop_with_error.assert_called_once()
     assert node.publish_targets.call_count == 2
+
+
+def test_imu_heading_comes_from_same_sample_as_actor_up_vector():
+    from sensor_msgs.msg import Imu
+    msg = Imu()
+    msg.orientation.z = np.sin(0.35)
+    msg.orientation.w = np.cos(0.35)
+    node = SimpleNamespace(tick=Mock(), stop_with_error=Mock(),
+                           stamp_seconds=lambda stamp: 1.0)
+    Op3PpoWalking.on_imu(node, msg)
+    np.testing.assert_allclose(node.imu_yaw, 0.70)
+    np.testing.assert_allclose(node.imu[1], [0, 0, 1])
+    node.tick.assert_called_once()
+    msg.orientation_covariance[0] = -1.0
+    Op3PpoWalking.on_imu(node, msg)
+    node.stop_with_error.assert_called_once()
+    node.tick.assert_called_once()

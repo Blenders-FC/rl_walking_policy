@@ -30,6 +30,7 @@ def generate_launch_description():
         parameters=[{
             "use_sim_time": True,
             "direct_controller": True,
+            "track_line": LaunchConfiguration("track_line"),
             "command_vx": command_vx,
             "command_vy": 0.0,
             "command_yaw_rate": 0.0,
@@ -49,6 +50,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument("position_gain", default_value="0.015",
                               description="Gazebo position proportional gain for the policy trial"),
+        DeclareLaunchArgument("track_line", default_value="true", description="Hold the initial forward heading using the IMU"),
         GroupAction([
             SetEnvironmentVariable("OP3_SIM_POSITION_GAIN", LaunchConfiguration("position_gain")),
             simulation,

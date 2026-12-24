@@ -11,6 +11,7 @@ from sensor_msgs.msg import Imu, JointState
 from std_msgs.msg import Float64, Float64MultiArray
 
 from .observation import ObservationBuilder
+from .guidance import heading_command
 from .mapping import CONTROLLER_ORDER, reorder_targets
 from .policy import NumpyPolicy
 
@@ -78,6 +79,10 @@ class Op3PpoWalking(Node):
             durability=DurabilityPolicy.VOLATILE,
         )
         self.joint_sub = self.create_subscription(JointState, "robotis_op3/joint_states", self.on_joint_state, sensor_qos)
+        self.track_line = self.declare_parameter("track_line", False).value and (
+            self.cmd[0] > 0 and self.cmd[1] == 0 and self.cmd[2] == 0
+        )
+        self.reference_yaw = None
         self.imu_sub = self.create_subscription(Imu, "robotis_op3/imu", self.on_imu, sensor_qos)
         if set(CONTROLLER_ORDER) != set(self.names) or len(CONTROLLER_ORDER) != self.policy.spec.action_size:
             raise ValueError("policy actuator names do not exactly match the configured OP3 controller joints")
@@ -118,6 +123,10 @@ class Op3PpoWalking(Node):
         self.tick()
 
     def on_imu(self, msg):
+        # sensor_msgs/Imu uses -1 to mark an unavailable measurement.
+        if msg.orientation_covariance[0] == -1 or msg.angular_velocity_covariance[0] == -1:
+            self.stop_with_error("IMU must supply both orientation and angular velocity")
+            return
         q = msg.orientation
         norm = math.sqrt(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w)
         gyro = np.asarray([msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z], dtype=np.float32)
@@ -127,6 +136,7 @@ class Op3PpoWalking(Node):
         x, y, z, w = q.x/norm, q.y/norm, q.z/norm, q.w/norm
         # Third column of R_world_imu, matching MuJoCo's upvector sensor.
         up = np.asarray([2*(x*z + w*y), 2*(y*z - w*x), 1 - 2*(x*x + y*y)], dtype=np.float32)
+        self.imu_yaw = math.atan2(2 * (w*z + x*y), 1 - 2 * (y*y + z*z))
         self.imu = (gyro, up)
         self.imu_stamp = self.stamp_seconds(msg.header.stamp)
         self.tick()
@@ -244,6 +254,8 @@ class Op3PpoWalking(Node):
                         f"{self.stand_position_tolerance:.3f} rad)"
                     )
                 return
+            if self.track_line and not self.stand_only:
+                self.reference_yaw = self.imu_yaw
             self.walk_start = now
             self.builder.reset()
             self.phase = "standing_test" if self.stand_only else "walking"
@@ -261,7 +273,10 @@ class Op3PpoWalking(Node):
                 )
                 rclpy.try_shutdown()
             return
-        obs = self.builder.update(gyro, up, self.cmd, self.joint_state)
+        command = self.cmd
+        if self.track_line:
+            command = heading_command(self.cmd, self.reference_yaw, self.imu_yaw)
+        obs = self.builder.update(gyro, up, command, self.joint_state)
         action = self.policy.act(obs)
         targets = self.policy.targets(action, self.model_lower, self.model_upper)
         if self.steps == 0:

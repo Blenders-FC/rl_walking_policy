@@ -23,6 +23,25 @@ Both sensor callbacks and the simulation-clock timer call the same method, `tick
 
 The first half of `tick()` checks the ROS clock, sample ages, monotonic IMU time and pair skew. It remembers the accepted timestamp in `last_frame_stamp`, so the timer and both callbacks can see the same data without running inference three times. Once accepted, the IMU stamp becomes the time used to measure ramp, settling and walking duration.
 
+## Relative heading hold from the onboard IMU
+
+For a forward request, `on_imu()` extracts yaw from the same normalized
+body-to-world quaternion used to build the up-vector. At policy activation
+`tick()` saves that heading. On each accepted frame,
+[heading_command](rl_walking_policy/guidance.py) wraps the difference to the
+current yaw and requests a correcting turn (gain 2/s, limited to ±0.40 rad/s).
+The requested forward and lateral speeds pass through unchanged. A constant
+yaw offset cancels when the initial heading is subtracted. Gyro drift over time,
+sensor mounting errors and sideways foot slip can still affect the path.
+
+The policy subscribes only to IMU and joint states. The existing `track_line`
+launch option enables relative heading hold by default. Set it to false for a
+fixed joystick request. On a future robot the IMU interface must supply valid
+orientation and angular velocity aligned to the expected body axes. Hardware
+frame calibration, timestamps, actuators and walking stability still need
+separate verification. Gazebo world poses recorded by the experiment harness
+are used only for offline scoring.
+
 ## Follow one accepted walking frame
 
 | Order | Actual call in tick | Input → output and side effect |
